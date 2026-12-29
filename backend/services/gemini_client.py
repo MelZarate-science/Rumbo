@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 _CLIENTES = {}
 _REINTENTOS = 5
 _ESPERA_BASE_SEGUNDOS = 3
+_ESPERA_LIMITE_USO_SEGUNDOS = 20
 
 
 class GeminiError(RuntimeError):
@@ -44,7 +45,8 @@ class GeminiError(RuntimeError):
 def _con_reintentos(fn, *, etiqueta: str):
     """
     Reintenta `fn()` ante `ServerError` (503, sobrecarga transitoria del
-    modelo) con backoff exponencial corto.
+    modelo) con backoff exponencial corto, y ante el 429 del límite de uso por
+    minuto con una espera fija más larga.
     """
     from google.genai import errors
 
@@ -52,11 +54,14 @@ def _con_reintentos(fn, *, etiqueta: str):
     for intento in range(1, _REINTENTOS + 1):
         try:
             return fn()
-        except errors.ServerError as exc:
+        except errors.APIError as exc:
+            limite_de_uso = exc.code == 429
+            if not limite_de_uso and not isinstance(exc, errors.ServerError):
+                raise
             ultimo_error = exc
             if intento == _REINTENTOS:
                 break
-            espera = _ESPERA_BASE_SEGUNDOS * (2 ** (intento - 1))
+            espera = _ESPERA_LIMITE_USO_SEGUNDOS if limite_de_uso else _ESPERA_BASE_SEGUNDOS * (2 ** (intento - 1))
             log.warning("%s: intento %d/%d falló (%s), reintentando en %ds", etiqueta, intento, _REINTENTOS, exc, espera)
             time.sleep(espera)
     raise ultimo_error
