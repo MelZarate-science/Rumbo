@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CompassMark from '../components/CompassMark';
+import CvForm from '../components/CvForm';
 import OrbField from '../components/OrbField';
 import { IconBell } from '../components/Icons';
 import { api } from '../api';
@@ -98,6 +99,8 @@ export default function PerfilDashboard() {
           <button className="btn btn-ghost-dark" onClick={() => { logout(); navigate('/'); }}>Salir</button>
         </div>
       </div>
+
+      <CvForm perfilId={sesion.id} onGuardado={cargarMatches} />
 
       <section style={{ padding: '3.5rem 8vw', maxWidth: 1300, margin: '0 auto' }}>
         <p className="eyebrow">Tus posiciones más afines</p>
