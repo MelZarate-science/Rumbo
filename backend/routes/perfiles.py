@@ -98,8 +98,10 @@ def actualizar_cv(perfil_id: str, cv: CvData, sesion: dict = Depends(usuario_act
     if data is None:
         _error(status.HTTP_404_NOT_FOUND, "Perfil no encontrado", "PERFIL_NO_ENCONTRADO")
 
-    updates = cv.model_dump(mode="python", exclude_none=True)
-    updates["updated_at"] = datetime.now(UTC)
+    updates = {
+        "cv_data": cv.model_dump(mode="python", exclude_none=True),
+        "updated_at": datetime.now(UTC),
+    }
     from backend.services.firestore_client import actualizar
     actualizar("perfiles", perfil_id, updates)
 

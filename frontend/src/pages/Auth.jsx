@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import CompassMark from '../components/CompassMark';
 import { useAuth } from '../context/AuthContext';
-import { api, ApiError } from '../api';
+import { ApiError } from '../api';
 
 export default function Auth() {
   const location = useLocation();
@@ -16,7 +16,6 @@ export default function Auth() {
 
   const [form, setForm] = useState({
     nombre: '', apellido: '', email: '', password: '', telefono: '',
-    cv_texto: '', habilidades: '',
     nombre_empresa: '', contexto: '', email_registro: '',
   });
 
@@ -51,19 +50,13 @@ export default function Auth() {
       }
       setCargando(true);
       try {
-        const habilidades = form.habilidades.split(',').map((h) => h.trim()).filter(Boolean);
-        const cv_data = { experiencia: [], formacion: [], habilidades, proyectos: [] };
-        const registrado = await registrarPerfil({
+        await registrarPerfil({
           nombre: form.nombre,
           apellido: form.apellido,
           email: form.email,
           password: form.password,
           telefono: form.telefono || undefined,
-          cv_texto_original: form.cv_texto || undefined,
-          cv_data,
         });
-        // Dispara el matching real con las habilidades recién cargadas.
-        await api(`/perfiles/${registrado.perfil_id}/cv`, { method: 'PUT', auth: true, body: cv_data });
         navigate('/perfil');
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'No se pudo crear la cuenta.');
@@ -146,10 +139,6 @@ export default function Auth() {
             <>
               <label className="field-label">Teléfono (opcional)</label>
               <input className="field-input" value={form.telefono} onChange={(e) => actualizar('telefono', e.target.value)} />
-              <label className="field-label">Sobre tu experiencia (texto libre, para tu CV)</label>
-              <textarea className="field-input" value={form.cv_texto} onChange={(e) => actualizar('cv_texto', e.target.value)} placeholder="Ej: Desarrolladora Python con 5 años en backend y APIs REST." />
-              <label className="field-label">Habilidades (separadas por coma)</label>
-              <input className="field-input" value={form.habilidades} onChange={(e) => actualizar('habilidades', e.target.value)} placeholder="Python, FastAPI, PostgreSQL, Docker" />
             </>
           )}
 
