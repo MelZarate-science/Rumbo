@@ -89,6 +89,7 @@ def generar_json(
     response_schema: type[BaseModel],
     model: str | None = None,
     temperature: float = 0.0,
+    pdf: bytes | None = None,
 ) -> BaseModel:
     """
     Corre uno de los 3 agentes (Google ADK, Runner + sesión in-memory) y
@@ -97,11 +98,13 @@ def generar_json(
     `temperature=0.0` por defecto: estas 3 llamadas son de clasificación/
     extracción/auditoría, no de generación creativa — se prioriza
     consistencia sobre variedad.
+
+    `pdf`: documento opcional que se adjunta al mensaje.
     """
     modelo = model or os.getenv("GEMINI_MODEL_FLASH", "gemini-2.5-flash")
     try:
         texto = _con_reintentos(
-            lambda: asyncio.run(_ejecutar_agente_adk(modelo, system_instruction, contents, response_schema, temperature)),
+            lambda: asyncio.run(_ejecutar_agente_adk(modelo, system_instruction, contents, response_schema, temperature, pdf)),
             etiqueta=f"generar_json ({modelo})",
         )
     except Exception as exc:  # noqa: BLE001 — re-empacado uniforme
@@ -121,6 +124,7 @@ async def _ejecutar_agente_adk(
     contents: str,
     response_schema: type[BaseModel],
     temperature: float,
+    pdf: bytes | None = None,
 ) -> str | None:
     from google.adk.agents import LlmAgent
     from google.adk.runners import InMemoryRunner
@@ -139,11 +143,15 @@ async def _ejecutar_agente_adk(
 
     await runner.session_service.create_session(app_name="rumbo", user_id=user_id, session_id=session_id)
 
+    partes = [types.Part(text=contents)]
+    if pdf:
+        partes.insert(0, types.Part.from_bytes(data=pdf, mime_type="application/pdf"))
+
     texto_final = None
     async for event in runner.run_async(
         user_id=user_id,
         session_id=session_id,
-        new_message=types.Content(role="user", parts=[types.Part(text=contents)]),
+        new_message=types.Content(role="user", parts=partes),
     ):
         if event.is_final_response() and event.content and event.content.parts:
             texto_final = event.content.parts[0].text

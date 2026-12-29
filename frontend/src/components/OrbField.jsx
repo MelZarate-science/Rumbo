@@ -18,7 +18,9 @@ function scoreColor(score) {
   return '#d9756a';
 }
 
-export default function OrbField({ matches, onResponder }) {
+export default function OrbField({ matches: todos, onResponder }) {
+  // Hay un lugar por posición: con más matches se taparían entre sí.
+  const matches = [...todos].sort((a, b) => b.score - a.score).slice(0, POSICIONES.length);
   const [seleccionadoId, setSeleccionadoId] = useState(null);
   const seleccionado = matches.find((m) => m.match_id === seleccionadoId) || null;
 
