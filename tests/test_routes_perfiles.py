@@ -64,6 +64,14 @@ def test_actualizar_perfil_ok(client, sample_perfil):
     assert r.json()["email"] == "test@example.com"
 
 
+def test_actualizar_cv_texto_original(client, sample_perfil):
+    r = client.post("/perfiles", json=sample_perfil)
+    pid, token = r.json()["perfil_id"], r.json()["token"]
+    r = client.put(f"/perfiles/{pid}", json={"cv_texto_original": "Backend Python"}, headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["cv_texto_original"] == "Backend Python"
+
+
 def test_actualizar_perfil_sin_token_falla(client, sample_perfil):
     r = client.post("/perfiles", json=sample_perfil)
     pid = r.json()["perfil_id"]
@@ -88,6 +96,7 @@ def test_actualizar_cv_dispara_matching(client, sample_perfil):
     assert "perfil" in data
     assert "matches_creados" in data
     assert isinstance(data["matches_creados"], list)
+    assert data["perfil"]["cv_data"]["habilidades"] == cv["habilidades"]
 
 
 def test_listar_matches_perfil_oculta_empresa_pendiente(client, sample_perfil, sample_empresa, sample_puesto):

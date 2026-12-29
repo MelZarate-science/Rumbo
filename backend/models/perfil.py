@@ -139,4 +139,5 @@ class PerfilUpdate(BaseModel):
     apellido: str | None = None
     email: str | None = None
     telefono: str | None = None
+    cv_texto_original: str | None = None
     busqueda_interes: str | None = None
