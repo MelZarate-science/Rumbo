@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 log = logging.getLogger(__name__)
 
-_CLIENT = None
+_CLIENTES = {}
 _REINTENTOS = 5
 _ESPERA_BASE_SEGUNDOS = 3
 
@@ -62,24 +62,34 @@ def _con_reintentos(fn, *, etiqueta: str):
     raise ultimo_error
 
 
-def _client():
-    """Cliente crudo de google-genai, usado solo para embeddings (no razonamiento)."""
-    global _CLIENT
-    if _CLIENT is None:
-        from google import genai
+def _ubicaciones_embeddings() -> list[str]:
+    """
+    Dónde pedir los embeddings, en orden. Región primero: el endpoint `global`
+    devolvió 404 de forma intermitente para gemini-embedding-001. El modelo es
+    el mismo, así que los vectores son comparables entre ubicaciones.
+    """
+    region = os.getenv("GOOGLE_CLOUD_REGION") or "us-central1"
+    return list(dict.fromkeys([region, "global"]))
 
-        api_key = os.getenv("GEMINI_API_KEY")
+
+def _client(ubicacion: str):
+    """Cliente crudo de google-genai, usado solo para embeddings (no razonamiento)."""
+    from google import genai
+
+    api_key = os.getenv("GEMINI_API_KEY")
+    clave = "api_key" if api_key else ubicacion
+    if clave not in _CLIENTES:
         if api_key:
-            _CLIENT = genai.Client(api_key=api_key)
+            _CLIENTES[clave] = genai.Client(api_key=api_key)
             log.info("Cliente Gemini inicializado (Google AI Studio, capa gratuita)")
         else:
-            _CLIENT = genai.Client(
+            _CLIENTES[clave] = genai.Client(
                 vertexai=True,
                 project=os.getenv("GOOGLE_CLOUD_PROJECT") or None,
-                location=os.getenv("GOOGLE_CLOUD_LOCATION") or os.getenv("VERTEX_AI_LOCATION", "us-central1"),
+                location=ubicacion,
             )
-            log.info("Cliente Gemini inicializado (Vertex AI)")
-    return _CLIENT
+            log.info("Cliente Gemini inicializado (Vertex AI, %s)", ubicacion)
+    return _CLIENTES[clave]
 
 
 def generar_json(
@@ -165,20 +175,30 @@ def generar_embedding_vector(texto: str, *, model: str | None = None) -> list[fl
     if not texto or not texto.strip():
         return []
 
-    from google.genai import types
+    from google.genai import errors, types
 
     modelo = model or os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
     # Firestore permite vectores de hasta 2048 dimensiones (find_nearest());
     # gemini-embedding-001 devuelve 3072 por defecto, hay que pedirle menos.
-    try:
-        respuesta = _con_reintentos(
-            lambda: _client().models.embed_content(
+    def _pedir(ubicacion: str):
+        return _con_reintentos(
+            lambda: _client(ubicacion).models.embed_content(
                 model=modelo,
                 contents=texto,
                 config=types.EmbedContentConfig(output_dimensionality=1536),
             ),
-            etiqueta=f"generar_embedding_vector ({modelo})",
+            etiqueta=f"generar_embedding_vector ({modelo}, {ubicacion})",
         )
+
+    principal, *respaldo = _ubicaciones_embeddings()
+    try:
+        try:
+            respuesta = _pedir(principal)
+        except errors.APIError as exc:
+            if not respaldo:
+                raise
+            log.warning("embeddings: falló %s (%s), se intenta en %s", principal, exc, respaldo[0])
+            respuesta = _pedir(respaldo[0])
     except Exception as exc:  # noqa: BLE001
         raise GeminiError(f"generar_embedding_vector ({modelo}): {exc}") from exc
 
