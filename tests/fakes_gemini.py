@@ -29,9 +29,11 @@ def _tokens(texto: str) -> set[str]:
     return {t for t in _normalizar(texto).split() if len(t) > 2}
 
 
-def fake_generar_json(*, system_instruction, contents, response_schema, model=None, temperature=0.0):
-    payload = json.loads(contents)
+def fake_generar_json(*, system_instruction, contents, response_schema, model=None, temperature=0.0, pdf=None):
     nombre_schema = response_schema.__name__
+    if nombre_schema == "CvExtraido":
+        return _fake_cv(pdf, response_schema)
+    payload = json.loads(contents)
 
     if nombre_schema == "ClasificacionRol":
         return _fake_clasificacion(payload, response_schema)
@@ -42,6 +44,19 @@ def fake_generar_json(*, system_instruction, contents, response_schema, model=No
     if nombre_schema == "AuditoriaFit":
         return _fake_auditoria(payload, response_schema)
     raise NotImplementedError(f"FakeGemini no soporta el esquema {nombre_schema}")
+
+
+def _fake_cv(pdf, schema):
+    """El "PDF" de test es el encabezado más una habilidad por línea."""
+    habilidades = pdf.decode().splitlines()[1:]
+    return schema(
+        es_cv=bool(habilidades), resumen="Resumen de prueba.", habilidades=habilidades,
+        experiencia=[{
+            "puesto": "Dev", "empresa": "X", "descripcion": "Backend",
+            "fecha_desde": None, "fecha_hasta": "2022-05", "vigente": False,
+        }] if habilidades else [],
+        formacion=[], proyectos=[],
+    )
 
 
 def _fake_clasificacion(payload, schema):

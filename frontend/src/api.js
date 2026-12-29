@@ -30,8 +30,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, auth = false } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
+export async function api(path, { method = 'GET', body, archivo, auth = false } = {}) {
+  const headers = { 'Content-Type': archivo ? 'application/pdf' : 'application/json' };
   if (auth) {
     const sesion = leerSesion();
     if (!sesion) throw new ApiError('No hay sesión activa', 'NO_AUTENTICADO', 401);
@@ -40,7 +40,7 @@ export async function api(path, { method = 'GET', body, auth = false } = {}) {
   const r = await fetch(path, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: archivo ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
