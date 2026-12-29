@@ -5,23 +5,29 @@ POST   /perfiles                        -> crea perfil (1.2) + devuelve token de
 GET    /perfiles/{perfil_id}            -> devuelve perfil (1.2)
 PUT    /perfiles/{perfil_id}            -> edita datos personales (1.2), requiere sesión propia
 PUT    /perfiles/{perfil_id}/cv         -> carga cv_data + dispara matching (1.3), requiere sesión propia
-POST   /perfiles/{perfil_id}/cv/pdf     -> parsea PDF a cv_data (3.1) [Fase 3]
+POST   /perfiles/{perfil_id}/cv/pdf     -> extrae cv_data del PDF + recalcula matching (3.1), requiere sesión propia
 POST   /perfiles/{perfil_id}/cv/generar -> genera CV Harvard (3.2) [Fase 3]
 GET    /perfiles/{perfil_id}/cv/descargar -> PDF descargable (3.4) [Fase 3]
 GET    /perfiles/{perfil_id}/matches    -> puestos afines, SIN nombre_empresa
                                            salvo estado notificado+ (2.12)
 """
+import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 
+from agents.extractor_cv import CvIlegibleError, extraer_cv
 from backend.models.perfil import CvData, Perfil, PerfilCreate, PerfilUpdate
 from backend.pipeline.matching_pipeline import ejecutar_pipeline_matching
 from backend.routes.auth import usuario_actual
 from backend.services.auth import crear_token, hashear_password
 from backend.services.firestore_client import crear, listar, obtener
+from backend.services.gemini_client import GeminiError
 
 router = APIRouter(prefix="/perfiles", tags=["perfiles"])
+log = logging.getLogger(__name__)
+
+_MAX_BYTES_PDF = 10 * 1024 * 1024
 
 
 def _error(status_code: int, mensaje: str, codigo: str):
@@ -113,6 +119,53 @@ def actualizar_cv(perfil_id: str, cv: CvData, sesion: dict = Depends(usuario_act
     return {"perfil": _sin_internos(data), "matches_creados": match_ids}
 
 
+@router.post("/{perfil_id}/cv/pdf")
+def cargar_cv_pdf(
+    perfil_id: str,
+    pdf: bytes = Body(media_type="application/pdf"),
+    sesion: dict = Depends(usuario_actual),
+):
+    """
+    Extrae el CV de un PDF (cuerpo crudo de la petición), reemplaza el `cv_data`
+    del perfil y recalcula el matching. El PDF no se guarda.
+
+    Returns: resumen y cv_data extraídos + `matching_ok`. El CV queda guardado
+    aunque el matching falle.
+    """
+    _requiere_dueno(perfil_id, sesion)
+    if len(pdf) > _MAX_BYTES_PDF:
+        _error(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "El PDF no puede superar los 10 MB", "PDF_MUY_GRANDE")
+    if b"%PDF-" not in pdf[:1024]:
+        _error(status.HTTP_400_BAD_REQUEST, "El archivo no es un PDF", "PDF_INVALIDO")
+    if obtener("perfiles", perfil_id) is None:
+        _error(status.HTTP_404_NOT_FOUND, "Perfil no encontrado", "PERFIL_NO_ENCONTRADO")
+
+    try:
+        resumen, cv = extraer_cv(pdf)
+    except CvIlegibleError:
+        _error(422, "No encontramos un CV en ese PDF. Probá con otro archivo.", "CV_ILEGIBLE")
+    except GeminiError:
+        log.exception("falló la extracción del CV del perfil %s", perfil_id)
+        _error(status.HTTP_502_BAD_GATEWAY, "No pudimos leer tu CV. Probá de nuevo en un momento.", "EXTRACCION_FALLIDA")
+
+    cv_data = cv.model_dump(mode="python", exclude_none=True)
+    from backend.services.firestore_client import actualizar
+    actualizar("perfiles", perfil_id, {
+        "cv_texto_original": resumen,
+        "cv_data": cv_data,
+        "updated_at": datetime.now(UTC),
+    })
+
+    try:
+        ejecutar_pipeline_matching(perfil_id)
+        matching_ok = True
+    except Exception:  # noqa: BLE001 — el CV ya quedó guardado
+        log.exception("falló el matching del perfil %s tras cargar el CV", perfil_id)
+        matching_ok = False
+
+    return {"cv_texto_original": resumen, "cv_data": cv_data, "matching_ok": matching_ok}
+
+
 @router.get("/{perfil_id}/matches")
 def listar_matches_perfil(perfil_id: str):
     """
@@ -151,12 +204,6 @@ def listar_matches_perfil(perfil_id: str):
 
 
 # --- Endpoints Fase 3 (stubs documentados, no implementados en MVP) ---
-
-@router.post("/{perfil_id}/cv/pdf", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def parsear_pdf_cv(perfil_id: str):
-    """Parsea PDF a cv_data (Fase 3)."""
-    return {"error": True, "mensaje": "No implementado en MVP", "codigo": "NO_IMPLEMENTADO"}
-
 
 @router.post("/{perfil_id}/cv/generar", status_code=status.HTTP_501_NOT_IMPLEMENTED)
 def generar_cv_harvard_endpoint(perfil_id: str):

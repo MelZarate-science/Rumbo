@@ -26,8 +26,28 @@ app.include_router(matches.router)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _FRONTEND_DIST = _REPO_ROOT / "frontend" / "dist"
 
+
+class _FrontendSPA(StaticFiles):
+    """
+    Las rutas del frontend (/app/perfil, /app/registro) no existen como archivo:
+    al recargarlas se devuelve index.html y las resuelve React Router. El HTML
+    no se cachea, para que cada despliegue se vea sin forzar la recarga.
+    """
+
+    async def get_response(self, path, scope):
+        try:
+            respuesta = await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or Path(path).suffix:
+                raise
+            respuesta = await super().get_response("index.html", scope)
+        if respuesta.headers.get("content-type", "").startswith("text/html"):
+            respuesta.headers["Cache-Control"] = "no-cache"
+        return respuesta
+
+
 if _FRONTEND_DIST.exists():
-    app.mount("/app", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")
+    app.mount("/app", _FrontendSPA(directory=_FRONTEND_DIST, html=True), name="frontend")
 
 
 @app.get("/health")

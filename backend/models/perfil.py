@@ -17,13 +17,13 @@ class ExperienciaItem(BaseModel):
     puesto: str
     empresa: str
     descripcion: str
-    fecha_desde: datetime
+    fecha_desde: datetime | None = None  # muchos CV no la traen
     fecha_hasta: datetime | None = None
     actual: bool = False
 
     @model_validator(mode="after")
     def _rango_coherente(self):
-        if self.fecha_hasta is not None and self.fecha_hasta < self.fecha_desde:
+        if self.fecha_desde and self.fecha_hasta and self.fecha_hasta < self.fecha_desde:
             raise ValueError("fecha_hasta debe ser posterior a fecha_desde")
         return self
 
@@ -32,13 +32,13 @@ class FormacionItem(BaseModel):
     titulo: str
     institucion: str
     descripcion: str | None = None
-    fecha_desde: datetime
+    fecha_desde: datetime | None = None  # muchos CV no la traen
     fecha_hasta: datetime | None = None
     en_curso: bool = False
 
     @model_validator(mode="after")
     def _rango_coherente(self):
-        if self.fecha_hasta is not None and self.fecha_hasta < self.fecha_desde:
+        if self.fecha_desde and self.fecha_hasta and self.fecha_hasta < self.fecha_desde:
             raise ValueError("fecha_hasta debe ser posterior a fecha_desde")
         return self
 
